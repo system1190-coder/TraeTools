@@ -65,7 +65,7 @@ def get_token(session: str) -> str:
     return token
 
 
-def checkin(token: str, device_id: str) -> dict:
+def checkin(token: str, device_id: str, action="claim") -> dict:
     """执行每日签到（claim）。"""
     headers = {
         "Authorization": "Cloud-IDE-JWT " + token,
@@ -74,7 +74,7 @@ def checkin(token: str, device_id: str) -> dict:
         "Content-Type": "application/json",
         "User-Agent": "TraeCheckin/1.0",
     }
-    status, text = _post("/trae/api/v2/ug/checkin_credits/claim", headers, "{}")
+    status, text = _post("/trae/api/v2/ug/checkin_credits/" + action, headers, "{}")
     try:
         return {"http": status, "body": json.loads(text)}
     except json.JSONDecodeError:
@@ -139,28 +139,32 @@ def main():
         try:
             token = get_token(session)
             print("[%s] 已换取新 JWT，长度=%d" % (name, len(token)))
+            before = checkin(token, device_id, "status")
+            if before["http"] != 200 or before["body"].get("code") != 0:
+                raise RuntimeError("签到状态查询失败，未执行领取")
+            if before["body"].get("checked_in") is True:
+                print("[%s] 今日已签到（服务器确认），跳过领取" % name)
+                ok_names.append(name)
+                continue
             result = checkin(token, device_id)
-            body = result["body"]
-            code = body.get("code", -1)
-            # 9074「参与用户太多」= 设备号被风控标记；换全新设备号自动重试（最多 5 次）
-            attempt = 1
-            while code == 9074 and attempt < 5:
-                device_id = random_device_id()
-                attempt += 1
-                print("[%s] 命中风控 9074，换新设备号重试（第 %d 次）" % (name, attempt))
-                time.sleep(random.uniform(0.8, 1.5))
-                result = checkin(token, device_id)
-                body = result["body"]
-                code = body.get("code", -1)
-            checked = body.get("checked_in", False)
-            ok = (result["http"] == 200) and (code == 0 or checked)
-            credits = body.get("credits", 0)
-            if ok:
-                print("[%s] 签到成功，本次获得：%s 积分" % (name, credits))
+            after = None
+            for attempt in range(3):
+                time.sleep(2)
+                after = checkin(token, device_id, "status")
+                if (after["http"] == 200 and after["body"].get("code") == 0
+                        and after["body"].get("checked_in") is True):
+                    break
+            verified = (after is not None and after["http"] == 200
+                        and after["body"].get("code") == 0
+                        and after["body"].get("checked_in") is True)
+            if verified:
+                print("[%s] 签到成功：服务器确认 checked_in=True；奖励字段=%s（非余额差额）" %
+                      (name, after["body"].get("credits", "未知")))
                 ok_names.append(name)
             else:
-                reason = body.get("message") or ("HTTP %s" % result["http"])
-                print("[%s] 签到失败：%s" % (name, reason))
+                body = result["body"]
+                print("[%s] 签到未确认：claim HTTP=%s code=%s message=%s；后续时段将再次检查" %
+                      (name, result["http"], body.get("code"), body.get("message", "未知")))
                 fail_names.append(name)
                 all_ok = False
         except Exception as e:
