@@ -2,9 +2,13 @@ name: Trae Daily Checkin
 
 on:
   schedule:
-    # 北京时间每天 08:00（UTC 00:00）
-    - cron: "0 0 * * *"
+    # 北京时间 08:17、12:17、18:17、22:17；已签到帐号跳过领取
+    - cron: "17 0,4,10,14 * * *"
   workflow_dispatch: {}
+
+concurrency:
+  group: trae-daily-checkin
+  cancel-in-progress: false
 
 permissions:
   contents: read
