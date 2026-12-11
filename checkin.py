@@ -74,7 +74,7 @@ def checkin(token: str, device_id: str, action="claim") -> dict:
         "Content-Type": "application/json",
         "User-Agent": "TraeCheckin/1.0",
     }
-    status, text = _post("/trae/api/v2/ug/checkin_credits/" + action, headers, "{}")
+    status, text = _post("/trae/api/v2/ug/checkin_credits/" + action, headers, json.dumps({"req_source": 1}))
     try:
         return {"http": status, "body": json.loads(text)}
     except json.JSONDecodeError:
